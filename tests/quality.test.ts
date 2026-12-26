@@ -220,3 +220,11 @@ test("remove leaked fields and damaged prose without guessing names", () => {
     "Обсудили ITотдел.",
   );
 });
+
+test("trim double-escaped line breaks left by the model", () => {
+  const summary = "План утверждён.\\n";
+  assert.equal(
+    verify("План утверждён.", { summary, tasks: [] }).summary,
+    "План утверждён.",
+  );
+});

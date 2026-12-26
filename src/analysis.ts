@@ -148,6 +148,7 @@ function checkSummary(source: string, summary: string) {
 function cleanSummary(source: string, value: string) {
   const scheduling = /(?:встреч|созвон|совещани|собер[её]мся)/iu.test(source);
   const summary = value
+    .replace(/(?:\\r)?\\n(?=\s|$)/gu, " ")
     .trim()
     .replace(/(?:^|\s)["']?tasks["']?\s*:\s*\[\s*\]\s*$/iu, "")
     .split(/(?<=[.!?])\s+/u)
