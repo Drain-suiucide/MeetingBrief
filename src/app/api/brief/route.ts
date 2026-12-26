@@ -1,9 +1,9 @@
+import { readTranscript } from "../../../transcript";
 import { gatewayToken, viaGateway } from "../../../gateway";
 import { viaRouter, rateMessage } from "../../../router";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
 import {
-  input,
   instructions,
   output,
   verify,
@@ -17,13 +17,8 @@ const fail = (status: number, error: string) =>
 const attempts = new Map<string, number[]>();
 
 export async function POST(request: Request) {
-  if (!request.headers.get("content-type")?.startsWith("application/json"))
-    return fail(415, "Ожидается JSON.");
-  if (Number(request.headers.get("content-length")) > 130000)
-    return fail(413, "Сократите текст до 20 000 символов.");
-  const parsed = input.safeParse(await request.json().catch(() => null));
-  if (!parsed.success)
-    return fail(400, "Введите текст встречи до 20 000 символов.");
+  const source = await readTranscript(request);
+  if (source instanceof Response) return source;
   const token = gatewayToken(request.headers);
   const routerKey = process.env.OPENROUTER_API_KEY?.trim();
   if (!token && !routerKey && !process.env.OPENAI_API_KEY)
@@ -41,7 +36,6 @@ export async function POST(request: Request) {
     return fail(429, "Много запросов. Повторите через минуту.");
   attempts.set(ip, [...recent, Date.now()]);
 
-  const source = parsed.data.text;
   try {
     if (token) return await viaGateway(source, request.signal, token);
     if (routerKey) return await viaRouter(source, request.signal, routerKey);

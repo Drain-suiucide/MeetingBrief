@@ -1,3 +1,4 @@
+import { setTimeout as wait } from "node:timers/promises";
 import { candidates, outputBudget } from "./catalog";
 import OpenAI from "openai";
 import { zodResponseFormat } from "openai/helpers/zod";
@@ -44,15 +45,20 @@ function retryDelay(error: RouterError) {
   return Math.max(0, Math.ceil((until - Date.now()) / 1000));
 }
 
-function canSwitchModel(error: unknown) {
-  if (error instanceof OpenAI.APIConnectionTimeoutError) return true;
-  return (
-    error instanceof OpenAI.APIError &&
+function retryAfterFailure(error: unknown) {
+  if (
+    error instanceof OpenAI.APIConnectionTimeoutError ||
+    error instanceof InvalidBrief ||
+    error instanceof SyntaxError
+  )
+    return 0;
+  return error instanceof OpenAI.APIError &&
     error.status === 429 &&
     rateLimit(error) === "provider" &&
     error.headers?.get("x-should-retry") !== "false" &&
-    retryDelay(error) === 0
-  );
+    retryDelay(error) <= 3
+    ? retryDelay(error) * 1000
+    : null;
 }
 
 export function rateMessage(error: RouterError) {
@@ -146,50 +152,38 @@ export async function viaRouter(
     );
   }
 
-  // OpenRouter can return HTTP 200 with a truncated generation.
-  let group = pool.slice(0, 3);
-  let result;
+  async function generate(group: typeof pool, retry = false) {
+    const result = await complete(group, retry);
+    const choice = result.choices?.[0];
+    if (choice?.finish_reason !== "stop" || !choice.message.content)
+      throw new InvalidBrief(
+        choice?.finish_reason === "length"
+          ? "Модель остановилась до завершения резюме. Повторите запрос или разделите встречу на части."
+          : "Модель не завершила ответ. Повторите запрос.",
+      );
+    return Response.json(verify(source, JSON.parse(choice.message.content)), {
+      headers: {
+        "X-Meeting-Model":
+          result.model || (group.length === 1 ? group[0].id : "auto"),
+      },
+    });
+  }
+
+  const group = pool.slice(0, 3);
   try {
-    result = await complete(group);
+    return await generate(group);
   } catch (error) {
+    const delay = retryAfterFailure(error);
+    const remaining = pool.slice(group.length);
     if (
-      !canSwitchModel(error) ||
+      delay === null ||
       model !== "auto" ||
-      pool.length <= group.length ||
+      !remaining.length ||
       signal.aborted ||
-      deadline - Date.now() <= 5000
+      deadline - Date.now() <= delay + 5000
     )
       throw error;
-    // A failed request may have tried any model in the first group.
+    if (delay) await wait(delay, undefined, { signal });
+    return generate(remaining, true);
   }
-  if (
-    !result ||
-    (model === "auto" &&
-      result.choices?.[0]?.finish_reason === "length" &&
-      !signal.aborted &&
-      deadline - Date.now() > 5000)
-  ) {
-    const actual = result?.model?.replace(/:free$/, "");
-    const others = pool.slice(group.length);
-    const index = group.findIndex((m) => m.id.replace(/:free$/, "") === actual);
-    if (index >= 0) others.push(...group.slice(index + 1));
-    if (others.length) {
-      group = others.slice(0, 3);
-      result = await complete(group, true);
-    }
-  }
-  if (!result) throw new OpenAI.APIConnectionTimeoutError();
-  const choice = result.choices?.[0];
-  if (choice?.finish_reason !== "stop" || !choice.message.content)
-    throw new InvalidBrief(
-      choice?.finish_reason === "length"
-        ? "Модель остановилась до завершения резюме. Текст сохранён. Повторите запрос или разделите встречу на части."
-        : "Модель не завершила ответ. Повторите запрос.",
-    );
-  return Response.json(verify(source, JSON.parse(choice.message.content)), {
-    headers: {
-      "X-Meeting-Model":
-        result.model || (group.length === 1 ? group[0].id : "auto"),
-    },
-  });
 }

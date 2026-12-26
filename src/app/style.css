@@ -487,3 +487,33 @@ blockquote {
 .editor blockquote {
   margin-left: 0;
 }
+.privacy,
+.progress {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin: 10px 0 0;
+}
+.progress {
+  color: var(--blue);
+}
+.meta span:last-child {
+  white-space: nowrap;
+}
+.mobile-jump {
+  display: none;
+}
+@media (min-width: 800px) {
+  .paper > textarea {
+    min-height: 202px;
+  }
+}
+@media (max-width: 799px) {
+  .mobile-jump,
+  .task .mobile-jump {
+    display: flex;
+    padding: 8px 0 14px;
+    color: var(--blue);
+    font-size: 14px;
+  }
+}

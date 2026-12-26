@@ -31,7 +31,26 @@ export function eligibleModels(data: unknown, sourceBytes: number) {
   return [...ids];
 }
 
-let cursor = 0;
+// Stable preference among models that already passed the price and schema checks.
+const priority = [
+  "prime-intellect/intellect-4:free",
+  "z-ai/glm-5.3:free",
+  "nvidia/nemotron-3.5-super-vl:free",
+  "particle-ai/particle-1:free",
+];
+
+function rank(id: string) {
+  if (/^(openai|deepseek|anthropic)\//.test(id)) return -1;
+  const index = priority.indexOf(id);
+  return index === -1 ? priority.length : index;
+}
+
+export function orderedModels(ids: string[]) {
+  return ids
+    .filter((id) => id !== "liquid/lfm-3-1.7b:free")
+    .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
 export async function candidates(source: string, signal: AbortSignal) {
   const response = await fetch("https://openrouter.ai/api/v1/models", {
     next: { revalidate: 300 },
@@ -40,16 +59,7 @@ export async function candidates(source: string, signal: AbortSignal) {
   if (!response.ok) throw Error("Catalog unavailable");
   const { data } = await response.json();
   const pool = eligibleModels(data, Buffer.byteLength(source));
-  const preferred = pool.filter((id) =>
-    /^(openai|deepseek|anthropic)\//.test(id),
-  );
-  const rest = pool.filter((id) => !preferred.includes(id));
-  const offset = cursor++ % Math.max(1, rest.length);
-  const ids = [
-    ...preferred,
-    ...rest.slice(offset),
-    ...rest.slice(0, offset),
-  ].slice(0, 6);
+  const ids = orderedModels(pool).slice(0, 6);
   const capabilities = new Map<string, string[]>();
   for (const row of data) {
     const checked = entry.safeParse(row);

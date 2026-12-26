@@ -24,6 +24,8 @@ import {
 } from "../brief";
 
 function invalidResponse(status: number) {
+  if (status === 429)
+    return "Слишком много запросов. Подождите минуту и попробуйте снова.";
   return `Сервер вернул неожиданный ответ (HTTP ${status}). Расшифровка осталась на странице. Повторите запрос.`;
 }
 
@@ -39,6 +41,7 @@ export default function Workspace({ label }: { label: string }) {
   const [modified, setModified] = useState(false);
   const editButton = useRef<HTMLButtonElement>(null);
   const [demo, setDemo] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [selected, select] = useState(-1);
@@ -80,6 +83,7 @@ export default function Workspace({ label }: { label: string }) {
     if (!live) return;
     change(text);
     setBusy(true);
+    const slowTimer = window.setTimeout(() => setSlow(true), 12000);
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 120_000);
     let status: number | undefined;
@@ -122,6 +126,8 @@ export default function Workspace({ label }: { label: string }) {
       }
     } finally {
       window.clearTimeout(timer);
+      window.clearTimeout(slowTimer);
+      setSlow(false);
       setBusy(false);
     }
   }
@@ -210,6 +216,16 @@ export default function Workspace({ label }: { label: string }) {
     }
     return [...nodes, text.slice(cursor)];
   }
+  function jumpTo(element: HTMLElement | null | undefined) {
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView({ block: "center" });
+  }
+  function showSource() {
+    const box = source.current;
+    const mark = box?.querySelector("mark");
+    if (box && mark) box.scrollTop = mark.offsetTop - box.clientHeight / 2;
+    jumpTo(box);
+  }
   function toggle(i: number) {
     select(i === selected ? -1 : i);
     requestAnimationFrame(() => {
@@ -290,6 +306,7 @@ export default function Workspace({ label }: { label: string }) {
           ) : (
             <textarea
               aria-label="Расшифровка"
+              aria-describedby={live ? "privacy" : undefined}
               ref={area}
               value={text}
               readOnly={busy || !live}
@@ -301,6 +318,20 @@ export default function Workspace({ label }: { label: string }) {
               }
             />
           )}
+          {quote && (
+            <button
+              className="mobile-jump"
+              onClick={() =>
+                jumpTo(
+                  panel.current?.querySelector<HTMLButtonElement>(
+                    'button[aria-expanded="true"]',
+                  ),
+                )
+              }
+            >
+              К задаче {selected + 1} ↓
+            </button>
+          )}
           <div className="meta">
             <span>
               {live
@@ -311,6 +342,19 @@ export default function Workspace({ label }: { label: string }) {
             </span>
             <span>{text.length.toLocaleString("ru")} / 20 000</span>
           </div>
+          {live && !result && (
+            <p className="privacy" id="privacy">
+              Текст получит внешний ИИ-сервис. Не вставляйте конфиденциальные
+              данные.
+            </p>
+          )}
+          {busy && (
+            <p className="progress" role="status">
+              {slow
+                ? "Всё ещё ждём ответ модели. Обработка может занять до двух минут."
+                : "Сверяем задачи с расшифровкой…"}
+            </p>
+          )}
           {text.length > limit && (
             <p role="alert">Сократите текст до 20 000 символов.</p>
           )}
@@ -341,7 +385,7 @@ export default function Workspace({ label }: { label: string }) {
                 </>
               ) : (
                 <>
-                  Составить резюме
+                  {result && !demo ? "Составить заново" : "Составить резюме"}
                   <ArrowRight />
                 </>
               )}
@@ -455,7 +499,18 @@ export default function Workspace({ label }: { label: string }) {
                         <Quote />
                         {selected === i ? "Скрыть цитату" : "Цитата"}
                       </button>
-                      {selected === i && <blockquote>{task.quote}</blockquote>}
+                      {selected === i && (
+                        <>
+                          <blockquote>{task.quote}</blockquote>
+                          <button
+                            className="mobile-jump"
+                            type="button"
+                            onClick={showSource}
+                          >
+                            ↑ Показать в расшифровке
+                          </button>
+                        </>
+                      )}
                     </fieldset>
                   ))}
                   <footer>
@@ -503,7 +558,14 @@ export default function Workspace({ label }: { label: string }) {
                           {selected === i ? "Скрыть" : "Цитата"}
                         </span>
                       </button>
-                      {selected === i && <blockquote>{t.quote}</blockquote>}
+                      {selected === i && (
+                        <>
+                          <blockquote>{t.quote}</blockquote>
+                          <button className="mobile-jump" onClick={showSource}>
+                            ↑ Показать в расшифровке
+                          </button>
+                        </>
+                      )}
                     </div>
                   ))}
                   <footer>
@@ -547,7 +609,7 @@ export default function Workspace({ label }: { label: string }) {
               </h3>
               <p>
                 {busy
-                  ? "Сверяем задачи с расшифровкой. Это может занять до двух минут."
+                  ? "Когда резюме будет готово, здесь появятся итоги и ссылки на исходные реплики."
                   : "Здесь появятся решения и задачи. Нажмите на задачу, чтобы увидеть исходную реплику."}
               </p>
             </div>
