@@ -181,7 +181,7 @@ test("retry an invented total once with another free model", async (t) => {
     "test",
   );
   assert.equal(calls, 2);
-  assert.equal(result.headers.get("X-Meeting-Model"), "vendor/m4:free");
+  assert.equal(result.headers.get("X-Meeting-Model"), "vendor/m3:free");
   assert.equal((await result.json()).summary, "Сегодня 60 участников.");
 });
 
@@ -199,5 +199,24 @@ test("omit unsupported scheduling boilerplate but preserve real meeting details"
         tasks: [],
       }),
     InvalidBrief,
+  );
+});
+
+test("remove leaked fields and damaged prose without guessing names", () => {
+  const text = "Лена: Сегодня шестьдесят участников.";
+  const summary =
+    "Сегодня шестьдесят участников. Lена поблагодарила. Dел нет. tasks: []";
+  assert.equal(
+    verify(text, { summary, tasks: [] }).summary,
+    "Сегодня шестьдесят участников.",
+  );
+  assert.throws(
+    () => verify(text, { summary: "Lена сказала.", tasks: [] }),
+    InvalidBrief,
+  );
+  assert.equal(
+    verify("Мы обсуждали ITотдел.", { summary: "Обсудили ITотдел.", tasks: [] })
+      .summary,
+    "Обсудили ITотдел.",
   );
 });

@@ -269,7 +269,7 @@ test("auto retries a timeout only with unused free models", async (t) => {
         throw new OpenAI.APIConnectionTimeoutError();
       }
       return {
-        model: body.model,
+        model: body.model ?? body.models?.[0],
         choices: [
           {
             finish_reason: "stop",
@@ -283,7 +283,7 @@ test("auto retries a timeout only with unused free models", async (t) => {
   assert.deepEqual(await result.json(), verify(example, modelReply));
   assert.deepEqual(
     attempts.map((group) => group.length),
-    [3, 1],
+    [2, 2],
   );
   assert.equal(new Set(attempts.flat()).size, 4);
   assert.equal(result.headers.get("X-Meeting-Model"), attempts[1][0]);
@@ -327,7 +327,7 @@ test("provider 429 switches once to unused free models and respects rate limits"
     assert.deepEqual(body.provider.max_price, { prompt: 0, completion: 0 });
     if (recover && requestGroups.length === 2)
       return Response.json({
-        model: body.model,
+        model: body.model ?? body.models?.[0],
         choices: [
           {
             finish_reason: "stop",
@@ -344,7 +344,7 @@ test("provider 429 switches once to unused free models and respects rate limits"
   assert.deepEqual(await (await run()).json(), verify(example, modelReply));
   assert.deepEqual(
     requestGroups.map((g) => g.length),
-    [3, 1],
+    [2, 2],
   );
   assert.equal(new Set(requestGroups.flat()).size, 4);
   recover = false;

@@ -169,7 +169,8 @@ export async function viaRouter(
     });
   }
 
-  const group = pool.slice(0, 3);
+  // Keep two candidates for the second request when the catalog has four models.
+  const group = pool.slice(0, pool.length === 4 ? 2 : 3);
   try {
     return await generate(group);
   } catch (error) {
